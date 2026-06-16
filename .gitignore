@@ -1,0 +1,29 @@
+# Python bytecode / cache
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Local virtual environments
+.venv/
+venv/
+ENV/
+env/
+
+# IDE and Editor settings
+.vscode/
+.idea/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.swp
+
+# Project inputs and generated outputs
+screenshots/
+all_leads.xlsx
+
+# OS system files
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+.DS_Store
