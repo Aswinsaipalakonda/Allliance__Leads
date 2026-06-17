@@ -5,6 +5,40 @@ import pandas as pd
 import easyocr
 from PIL import Image
 
+def is_label(text):
+    text_lower = text.lower()
+    labels = [
+        "phone number",
+        "email address",
+        "which course",
+        "course are you interested",
+        "course applying for",
+        "what is your current qualification",
+        "current qualification",
+        "highest qualification",
+        "qualification",
+        "street address",
+        "address",
+        "city",
+        "username",
+        "lead details",
+        "request details",
+        "contact info"
+    ]
+    for label in labels:
+        if text_lower == label or text_lower.startswith(label):
+            return True
+    return False
+
+def extract_rest_of_line(line, line_lower, keywords):
+    for kw in keywords:
+        if kw in line_lower:
+            idx = line_lower.find(kw)
+            rest = line[idx + len(kw):].strip()
+            rest = re.sub(r'^[?:;\-\s]+', '', rest).strip()
+            return rest
+    return ""
+
 def parse_ocr_text(text):
     """
     Parses fields from raw text blocks extracted by OCR.
@@ -22,8 +56,8 @@ def parse_ocr_text(text):
     address = ""
     
     # 1. Date Time and Name parsing
-    # Use standard date format MM/DD/YY HH:MM AM/PM
-    date_pattern = r'\d{2}/\d{2}/\d{2,4}\s+\d{2}:\d{2}\s*(?:AM|PM|am|pm)'
+    # Use standard date format MM/DD/YY HH:MM AM/PM (supporting : and .)
+    date_pattern = r'\d{2}/\d{2}/\d{2,4}\s+\d{2}[:.]\d{2}\s*(?:AM|PM|am|pm)'
     date_matches = re.findall(date_pattern, text)
     if date_matches:
         date_time = date_matches[0].strip()
@@ -44,54 +78,92 @@ def parse_ocr_text(text):
                     date_time = lines[i + 2]
                 break
 
+    # Clean up name from labels
+    if name:
+        if is_label(name) or name.lower() in ["call", "email", "stage", "not contacted", ">"]:
+            name = ""
+
     # 2. General field parsing using keyword anchors
     for i, line in enumerate(lines):
         line_lower = line.lower()
         
         # Phone
-        if "phone number" in line_lower:
-            if i + 1 < len(lines):
-                val = lines[i + 1]
-                if val.lower() not in ["email address", "username", "request details"]:
-                    phone = val
+        if "phone number" in line_lower or line_lower.startswith("phone"):
+            val = extract_rest_of_line(line, line_lower, ["phone number", "phone"])
+            if val:
+                phone = val
+            elif i + 1 < len(lines):
+                next_line = lines[i + 1]
+                if not is_label(next_line):
+                    phone = next_line
                 
         # Email
-        if "email address" in line_lower:
-            if i + 1 < len(lines):
-                val = lines[i + 1]
-                if val.lower() not in ["request details", "which course"]:
-                    email = val
+        if "email address" in line_lower or line_lower.startswith("email"):
+            val = extract_rest_of_line(line, line_lower, ["email address", "email"])
+            if val:
+                email = val
+            elif i + 1 < len(lines):
+                next_line = lines[i + 1]
+                if not is_label(next_line):
+                    email = next_line
                 
         # Course Interested In
-        if "which course" in line_lower or "course are you interested" in line_lower:
-            if i + 1 < len(lines):
-                val = lines[i + 1]
-                if val.lower() not in ["what is your current qualification", "qualification"]:
-                    course = val
+        if "course applying for" in line_lower or "which course" in line_lower or "course are you interested" in line_lower:
+            val = extract_rest_of_line(line, line_lower, ["course applying for", "which course", "course are you interested"])
+            if val:
+                course = val
+            elif i + 1 < len(lines):
+                next_line = lines[i + 1]
+                if not is_label(next_line):
+                    course = next_line
                 
         # Current Qualification
-        if "what is your current qualification" in line_lower or "current qualification" in line_lower:
-            if i + 1 < len(lines):
-                val = lines[i + 1]
-                if val.lower() not in ["street address", "address"]:
-                    qualification = val
+        if "what is your current qualification" in line_lower or "current qualification" in line_lower or "highest qualification" in line_lower or line_lower.startswith("qualification"):
+            val = extract_rest_of_line(line, line_lower, [
+                "what is your current qualification", 
+                "current qualification", 
+                "highest qualification", 
+                "qualification"
+            ])
+            if val:
+                qualification = val
+            elif i + 1 < len(lines):
+                next_line = lines[i + 1]
+                if not is_label(next_line):
+                    qualification = next_line
                 
-        # Street Address
-        if "street address" in line_lower:
-            if i + 1 < len(lines):
-                val = lines[i + 1]
-                # Address is usually the last field, but let's be safe
+        # Street Address / City
+        if "street address" in line_lower or ("address" in line_lower and "email" not in line_lower):
+            val = extract_rest_of_line(line, line_lower, ["street address", "address"])
+            if val:
                 address = val
+            elif i + 1 < len(lines):
+                next_line = lines[i + 1]
+                if not is_label(next_line):
+                    address = next_line
+        elif line_lower == "city" or "city" in line_lower:
+            found_city = ""
+            if i + 1 < len(lines):
+                next_line = lines[i + 1]
+                if next_line and not is_label(next_line):
+                    found_city = next_line
+            if not found_city and i - 1 >= 0:
+                prev_line = lines[i - 1]
+                if prev_line and not is_label(prev_line) and prev_line != qualification and prev_line != course:
+                    found_city = prev_line
+            if found_city:
+                address = found_city
 
     # 3. Post-processing and Cleanups
-    if name:
-        # Avoid garbage names like status bar texts
-        if name.lower() in ["lead details", "call", "email", "stage"]:
-            name = ""
-        
     if phone:
-        # Keep only digits, '+' and spaces
-        phone = re.sub(r'[^\d+ ]', '', phone).strip()
+        # Keep only digits and '+'
+        phone = re.sub(r'[^\d+]', '', phone).strip()
+        # Prepend +91 if length is 10, or + if 12 starting with 91
+        if not phone.startswith('+'):
+            if len(phone) == 10:
+                phone = "+91" + phone
+            elif len(phone) == 12 and phone.startswith('91'):
+                phone = "+" + phone
         
     if email:
         email = email.replace(" ", "")
@@ -143,6 +215,7 @@ def main():
         sys.exit(1)
         
     data = []
+    seen_keys = set()
     failed_count = 0
     success_count = 0
     
@@ -168,6 +241,18 @@ def main():
             # Parse lead fields
             lead_info = parse_ocr_text(text_block)
             
+            # De-duplicate
+            lead_key = (
+                lead_info["Name"].lower() + "_" +
+                lead_info["Date_Time"].lower() + "_" +
+                lead_info["Phone"].lower() + "_" +
+                lead_info["Email"].lower()
+            )
+            if lead_key in seen_keys:
+                print(f"  [SKIPPED] Duplicate lead: {lead_info['Name']} | Phone: {lead_info['Phone']}")
+                continue
+                
+            seen_keys.add(lead_key)
             data.append(lead_info)
             success_count += 1
             print(f"  [SUCCESS] Extracted: {lead_info['Name']} | Phone: {lead_info['Phone']}")
