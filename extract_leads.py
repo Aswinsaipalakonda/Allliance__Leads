@@ -158,14 +158,16 @@ def parse_ocr_text(text):
     if phone:
         # Keep only digits and '+'
         phone = re.sub(r'[^\d+]', '', phone).strip()
-        # Ensure it has + prefix and is treated cleanly as a string
+        # Ensure it has + prefix and single quote for Excel CSV text interpretation
         if not phone.startswith('+'):
             if len(phone) == 10:
-                phone = "+91" + phone
+                phone = "'+91" + phone
             elif len(phone) == 12 and phone.startswith('91'):
-                phone = "+" + phone
+                phone = "'+" + phone
             else:
-                phone = "+" + phone
+                phone = "'+" + phone
+        else:
+            phone = "'" + phone
         
     if email:
         email = email.replace(" ", "")
