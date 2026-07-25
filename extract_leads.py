@@ -158,11 +158,13 @@ def parse_ocr_text(text):
     if phone:
         # Keep only digits and '+'
         phone = re.sub(r'[^\d+]', '', phone).strip()
-        # Prepend +91 if length is 10, or + if 12 starting with 91
+        # Ensure it has + prefix and is treated cleanly as a string
         if not phone.startswith('+'):
             if len(phone) == 10:
                 phone = "+91" + phone
             elif len(phone) == 12 and phone.startswith('91'):
+                phone = "+" + phone
+            else:
                 phone = "+" + phone
         
     if email:
@@ -192,20 +194,21 @@ def parse_ocr_text(text):
     }
 
 def main():
-    folder = "screenshots"
-    if not os.path.exists(folder):
-        print(f"Error: Folder '{folder}' does not exist.")
+    target_folder = sys.argv[1] if len(sys.argv) > 1 else "s1"
+    if not os.path.exists(target_folder):
+        print(f"Error: Folder '{target_folder}' does not exist.")
         sys.exit(1)
         
     # Get all matching screenshots
     supported_exts = (".png", ".jpg", ".jpeg")
-    files = sorted([f for f in os.listdir(folder) if f.lower().endswith(supported_exts)])
+    files = sorted([f for f in os.listdir(target_folder) if f.lower().endswith(supported_exts)])
     total_files = len(files)
     
     if total_files == 0:
-        print(f"No screenshots found in '{folder}/'.")
+        print(f"No screenshots found in '{target_folder}/'.")
         sys.exit(0)
         
+    print(f"Processing folder: '{target_folder}'")
     print(f"Found {total_files} screenshots to process.")
     print("Initializing EasyOCR (English)...")
     try:
@@ -221,7 +224,7 @@ def main():
     
     print("\nStarting lead extraction extraction pipeline...\n")
     for idx, file in enumerate(files, 1):
-        path = os.path.join(folder, file)
+        path = os.path.join(target_folder, file)
         print(f"[{idx}/{total_files}] Processing '{file}'...")
         
         # Verify if image is corrupted
@@ -260,38 +263,31 @@ def main():
             print(f"  [ERROR] Failed to process '{file}': {e}")
             failed_count += 1
             
-    # Save results to Excel
-    output_file = "all_leads.xlsx"
+    # Save results to CSV
+    output_csv = f"{target_folder}_leads.csv"
     if data:
-        print(f"\nSaving {len(data)} lead records to '{output_file}'...")
+        print(f"\nSaving {len(data)} lead records to '{output_csv}'...")
         try:
             df = pd.DataFrame(data)
             
             # Reorder columns to match requested format exactly
             cols = ["Name", "Date_Time", "Phone", "Email", "Course", "Qualification", "Address"]
             df = df[cols]
+            df['Phone'] = df['Phone'].astype(str)
             
-            # Export using openpyxl for clean formatting
-            writer = pd.ExcelWriter(output_file, engine='openpyxl')
-            df.to_excel(writer, index=False, sheet_name="Leads")
-            
-            # Auto-adjust column widths
-            workbook = writer.book
-            worksheet = writer.sheets["Leads"]
-            for col in worksheet.columns:
-                max_len = 0
-                col_letter = col[0].column_letter
-                for cell in col:
-                    if cell.value:
-                        max_len = max(max_len, len(str(cell.value)))
-                worksheet.column_dimensions[col_letter].width = max(max_len + 3, 10)
-                
-            writer.close()
-            print("Successfully saved and formatted Excel sheet.")
+            # Export CSV
+            df.to_csv(output_csv, index=False, encoding='utf-8-sig')
+            df.to_csv("all_leads.csv", index=False, encoding='utf-8-sig')
+            print(f"Successfully saved CSV file '{output_csv}'.")
+        except PermissionError:
+            print("[WARNING] File 's1_leads.csv' is currently open in another program. Saving to fallback file...")
+            output_csv = f"{target_folder}_leads_updated.csv"
+            df.to_csv(output_csv, index=False, encoding='utf-8-sig')
+            print(f"Successfully saved to '{output_csv}'.")
         except Exception as e:
-            print(f"[ERROR] Failed to write Excel file: {e}")
+            print(f"[ERROR] Failed to write CSV output file: {e}")
     else:
-        print("\nNo leads were successfully extracted. Excel file not created.")
+        print("\nNo leads were successfully extracted. CSV file not created.")
         
     print("\n" + "="*40)
     print("EXTRACTION SUMMARY")
